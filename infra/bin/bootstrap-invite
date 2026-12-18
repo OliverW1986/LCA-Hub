@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+email=${1:?Usage: bootstrap-invite administrator@example.org}
+[[ "$email" =~ ^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$ ]]
+"$root/infra/bin/compose" exec -T db psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 -v email="$email" <<'SQL'
+begin;
+select pg_advisory_xact_lock(79328611) is null as locked \gset
+select not exists(select 1 from public.members m join public.member_roles r on m.id=r.member_id where r.role_id='admin' and m.status='active') as bootstrap \gset
+\if :bootstrap
+with invite as (select private.invitation_code() as token),
+saved as (
+  insert into public.invitations(email,token_hash,role_id,expires_at,code_version)
+  select lower(:'email'),private.invitation_digest(lower(:'email'),token),'admin',now()+interval '7 days',2 from invite
+  returning id
+)
+select token from invite,saved;
+\else
+\echo An active administrator already exists. Create the next invitation through Administration.
+\endif
+commit;
+SQL

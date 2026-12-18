@@ -1,0 +1,7 @@
+[Unit]
+Description=Notify chapter custodian of failed unit %i
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/lca/alerts.env
+ExecStart=/opt/lca/infra/bin/alert %i

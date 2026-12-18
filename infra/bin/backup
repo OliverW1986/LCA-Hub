@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+root=$(cd "$(dirname "$0")/../.." && pwd)
+compose="$root/infra/bin/compose"
+files=${LCA_FILES_ROOT:-/srv/lca-attachments/files}
+stage=/srv/lca-backup/staging
+mountpoint -q /srv/lca-attachments
+mountpoint -q /srv/lca-backup
+mkdir -p "$stage/storage" "$stage/config"
+exec 9>/run/lock/lca-maintenance.lock
+flock -n 9
+copy_files() {
+  rsync -a --delete "$files/" "$stage/storage/"
+}
+# The first pass can run while the app serves requests. Vanished uploads are retried below.
+copy_files || [[ $? == 24 ]]
+paused=0
+resume() {
+  if ((paused)); then "$compose" up -d --wait auth storage rest app; fi
+}
+trap resume EXIT
+paused=1
+"$compose" stop app auth storage rest
+copy_files
+"$compose" exec -T db pg_dump -U postgres -Fc --create -d postgres > "$stage/pg.dump"
+"$compose" exec -T db pg_dumpall -U postgres --roles-only > "$stage/roles.sql"
+"$compose" exec -T db tar -C /etc/postgresql-custom -cf - . > "$stage/postgres-config.tar"
+"$compose" images --format json > "$stage/config/compose-images.json"
+cp "${CHAPTER_DEPLOY_ENV:-/etc/lca/compose.env}" "$stage/config/compose.env"
+cp "$root/infra/supabase.revision" "$stage/config/supabase.revision"
+resume
+paused=0
+restic backup --tag lca "$stage"
+restic forget --tag lca --keep-daily 7 --keep-weekly 4 --prune
+if [[ -n ${LCA_OFFSITE_REPOSITORY:-} ]]; then
+  restic -r "$LCA_OFFSITE_REPOSITORY" --password-file "$LCA_OFFSITE_PASSWORD_FILE" copy \
+    --from-repo "$RESTIC_REPOSITORY" --from-password-file "$RESTIC_PASSWORD_FILE" --tag lca
+  restic -r "$LCA_OFFSITE_REPOSITORY" --password-file "$LCA_OFFSITE_PASSWORD_FILE" forget --tag lca --keep-daily 7 --keep-weekly 4 --prune
+fi
+touch /srv/lca-backup/last-success

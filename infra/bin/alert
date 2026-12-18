@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+subject="LCA server: ${1:?unit name required} failed"
+printf '%s\nCheck the systemd journal on the chapter server.\n' "$subject" |
+  mail -s "$subject" "${LCA_ALERT_EMAIL:?Set LCA_ALERT_EMAIL}"

@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Lambda Chi Alpha health
+After=lca-stack.service
+OnFailure=lca-failure@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/lca/infra/bin/health
+TimeoutStartSec=35

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+compose="$root/infra/bin/compose"
+sql=("$compose" exec -T db psql -X -U postgres -d postgres -v ON_ERROR_STOP=1)
+"${sql[@]}" -q -c 'create schema if not exists chapter_migrations; create table if not exists chapter_migrations.applied (name text primary key, checksum text not null, applied_at timestamptz not null default now());'
+for file in "$root"/supabase/migrations/*.sql; do
+  name=${file##*/}
+  [[ "$name" =~ ^[a-z0-9_]+\.sql$ ]]
+  checksum=$(sha256sum "$file" | cut -d' ' -f1)
+  # The migration and its ledger record share one transaction and advisory lock.
+  {
+    printf "begin;\nselect pg_advisory_xact_lock(79328614);\n"
+    printf "do \$check\$ begin if exists(select 1 from chapter_migrations.applied where name='%s' and checksum<>'%s') then raise exception 'Applied migration checksum mismatch'; end if; end \$check\$;\n" "$name" "$checksum"
+    printf "select not exists(select 1 from chapter_migrations.applied where name='%s') as apply \\gset\n" "$name"
+    printf "\\if :apply\n"
+    sed '1{/^begin;$/d;};${/^commit;$/d;}' "$file"
+    printf "\ninsert into chapter_migrations.applied(name,checksum) values ('%s','%s');\n" "$name" "$checksum"
+    printf "\\endif\ncommit;\n"
+  } | "${sql[@]}" -q
+done
+"${sql[@]}" -c "notify pgrst, 'reload schema'"

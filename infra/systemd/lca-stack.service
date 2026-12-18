@@ -1,0 +1,19 @@
+[Unit]
+Description=Lambda Chi Alpha application
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=/srv/lca-attachments /srv/lca-backup
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/lca
+ExecStartPre=/usr/bin/mountpoint -q /srv/lca-attachments
+ExecStartPre=/usr/bin/mountpoint -q /srv/lca-backup
+ExecStart=/opt/lca/infra/bin/compose up -d --wait
+ExecStop=/opt/lca/infra/bin/compose stop
+TimeoutStartSec=240
+
+[Install]
+WantedBy=multi-user.target

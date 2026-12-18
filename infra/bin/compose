@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+rev=$(cat "$root/infra/supabase.revision")
+deploy_env=${CHAPTER_DEPLOY_ENV:-/etc/lca/compose.env}
+config=(-f "$root/infra/vendor/supabase-$rev/docker-compose.yml" -f "$root/infra/compose.yml")
+if [[ -n ${CHAPTER_COMPOSE_OVERRIDE:-} ]]; then
+  config+=(-f "$CHAPTER_COMPOSE_OVERRIDE")
+fi
+exec docker compose --project-name lca --env-file "$deploy_env" "${config[@]}" "$@"

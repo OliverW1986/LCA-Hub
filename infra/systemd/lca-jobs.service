@@ -1,0 +1,10 @@
+[Unit]
+Description=Process Lambda Chi Alpha scheduled work
+Requires=lca-stack.service
+After=lca-stack.service
+OnFailure=lca-failure@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/lca/infra/bin/jobs
+TimeoutStartSec=100

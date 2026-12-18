@@ -1,0 +1,12 @@
+[Unit]
+Description=Encrypted Lambda Chi Alpha backup
+Requires=lca-stack.service
+After=lca-stack.service
+RequiresMountsFor=/srv/lca-attachments /srv/lca-backup
+OnFailure=lca-failure@%n.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/lca/backup.env
+ExecStart=/opt/lca/infra/bin/backup
+TimeoutStartSec=4h

@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-}" in
+  "") check_only=false ;;
+  --check) check_only=true ;;
+  *) echo "Usage: deploy-test-app [--check]" >&2; exit 2 ;;
+esac
+if (( $# > 1 )); then echo "Usage: deploy-test-app [--check]" >&2; exit 2; fi
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+export CHAPTER_COMPOSE_OVERRIDE=/etc/lca/compose.test.yml
+export CHAPTER_DEPLOY_ENV=/etc/lca/compose.env
+compose="$root/infra/bin/compose"
+test_origin=https://lca-server-test.taile825a0.ts.net
+
+for file in "$CHAPTER_DEPLOY_ENV" "$CHAPTER_COMPOSE_OVERRIDE"; do
+  if [[ ! -r "$file" ]]; then
+    echo "Cannot read $file. Run with sudo on the test server." >&2
+    exit 1
+  fi
+done
+
+# Read only the app image and validate the origin. Never print rendered secrets.
+target=$("$compose" config --format json app | python3 -c '
+import json, sys
+app = json.load(sys.stdin)["services"]["app"]
+if app["environment"].get("APP_ORIGIN") != sys.argv[1]:
+    sys.exit("Refusing deployment: the app origin does not match the test server.")
+print(app["image"])
+' "$test_origin")
+if [[ "$target" != lca-chapter:pilot ]]; then
+  echo "Refusing deployment: the test stack must use the local lca-chapter:pilot image tag." >&2
+  exit 1
+fi
+
+current_container=$("$compose" ps --status running -q app)
+if [[ -z "$current_container" ]]; then
+  echo "No running test app container was found." >&2
+  exit 1
+fi
+if "$check_only"; then
+  echo "Test-only Compose configuration and running app verified."
+  exit 0
+fi
+
+exec 8>/run/lock/lca-test-app-deploy.lock
+flock -n 8 || { echo "Another test app deployment is running." >&2; exit 1; }
+
+candidate="lca-chapter:test-$(date -u +%Y%m%dT%H%M%SZ)"
+docker build --tag "$candidate" "$root"
+
+# Only hold the maintenance lock while replacing and checking the container.
+exec 9>/run/lock/lca-maintenance.lock
+flock -w 60 9 || { echo "The maintenance lock is busy. The rebuilt image was retained." >&2; exit 1; }
+current_container=$("$compose" ps --status running -q app)
+previous=$(docker inspect --format '{{.Image}}' "$current_container")
+docker image tag "$previous" lca-chapter:pilot-previous
+
+deploy() {
+  "$compose" up -d --no-deps --force-recreate --pull never --wait --wait-timeout 90 app
+}
+
+check_ingress() {
+  curl --fail --silent --show-error --max-time 5 --retry 5 --retry-all-errors \
+    --retry-delay 2 http://127.0.0.1:8080/api/health |
+    python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("status") != "ok")'
+}
+
+docker image tag "$candidate" "$target"
+if deploy && check_ingress; then
+  echo "Deployed $candidate to $test_origin. The app and ingress are healthy."
+else
+  echo "Deployment verification failed. Restoring the previous app image." >&2
+  if docker image tag lca-chapter:pilot-previous "$target" && deploy && check_ingress; then
+    echo "The previous app image is back and healthy." >&2
+  else
+    echo "Rollback verification failed. Inspect the test app and ingress." >&2
+  fi
+  exit 1
+fi

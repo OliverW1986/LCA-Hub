@@ -1,0 +1,90 @@
+name: Verify and publish
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+
+  database:
+    runs-on: ubuntu-24.04
+    env:
+      CHAPTER_DEPLOY_ENV: /tmp/lca-ci.env
+      LCA_DB_ROOT: /tmp/lca-ci-postgres
+      LCA_FILES_ROOT: /tmp/lca-ci-storage
+      APP_ORIGIN: http://localhost:3000
+      LCA_APP_IMAGE: example.invalid/lca:ci
+      LCA_TUNNEL_TOKEN: ci
+      GOOGLE_LOGIN_CLIENT_ID: ci
+      GOOGLE_LOGIN_CLIENT_SECRET: ci
+      AZURE_LOGIN_CLIENT_ID: ci
+      AZURE_LOGIN_CLIENT_SECRET: ci
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate Compose and start the actual Supabase database services
+        run: |
+          set -euo pipefail
+          infra/bin/vendor-supabase
+          cp "infra/vendor/supabase-$(cat infra/supabase.revision)/.env.example" "$CHAPTER_DEPLOY_ENV"
+          mkdir "$LCA_DB_ROOT" "$LCA_FILES_ROOT"
+          infra/bin/compose config --quiet
+          infra/bin/compose up -d --wait db auth storage rest api-gw
+          infra/bin/migrate
+      - name: Verify RLS, enrollment, forms, capacity, and scheduled work
+        run: infra/bin/compose exec -T db psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/workflows.sql
+      - name: Stop test stack
+        if: always()
+        run: infra/bin/compose down --volumes
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [app, database]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: type=ref,event=tag
+      - uses: docker/build-push-action@v6
+        id: release
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - name: Record deployment digest
+        run: printf 'Image digest: %s\n' "${{ steps.release.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"

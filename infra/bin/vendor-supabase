@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+rev=$(cat infra/supabase.revision)
+dest="infra/vendor/supabase-$rev"
+[[ -f "$dest/docker-compose.yml" ]] && exit 0
+mkdir -p infra/vendor
+stage=$(mktemp -d infra/vendor/.fetch.XXXXXX)
+trap 'rm -rf "$stage"' EXIT
+curl --fail --silent --show-error --location "https://codeload.github.com/supabase/supabase/tar.gz/$rev" -o "$stage/source.tar.gz"
+mkdir "$stage/stack"
+tar -xzf "$stage/source.tar.gz" --strip-components=2 -C "$stage/stack" --wildcards '*/docker/*'
+mv "$stage/stack" "$dest"

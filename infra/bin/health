@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+compose="$root/infra/bin/compose"
+exec 9>/run/lock/lca-maintenance.lock
+flock -sn 9 || exit 0
+mountpoint -q /srv/lca-attachments
+mountpoint -q /srv/lca-backup
+"$compose" exec -T app node -e 'fetch("http://127.0.0.1:3000/api/health").then(res=>{if(!res.ok)process.exit(1)}).catch(()=>process.exit(1))'
+for path in / /srv/lca-attachments /srv/lca-backup; do
+  use=$(df -P "$path" | awk 'NR==2 {gsub(/%/,"",$5); print $5}')
+  if (( use >= 85 )); then echo "Disk usage at $path is ${use}%" >&2; exit 1; fi
+done
+last=/srv/lca-backup/last-success
+if [[ ! -f "$last" ]] || (( $(date +%s)-$(stat -c %Y "$last")>93600 )); then
+  echo "No successful database and file backup in the past 26 hours." >&2
+  exit 1
+fi
+jobs=$("$compose" exec -T db psql -XAt -U postgres -d postgres -c "select count(*) from public.job_queue where failed_at>now()-interval '1 day'")
+if (( jobs > 0 )); then echo "$jobs push jobs failed in the past day." >&2; exit 1; fi
