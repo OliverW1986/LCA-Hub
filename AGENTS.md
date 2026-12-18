@@ -22,11 +22,12 @@
 
 ## Git workflow
 
-- Continue on the task branch. For new work from a clean base, run `git fetch origin`, verify the target, then `git switch -c codex/<topic> origin/master`. CI checks PRs and pushes to `master`.
+- Continue on the task branch. For a large project or substantial change, start on a dedicated branch. From a clean worktree, run `git fetch origin`, verify the base, then `git switch -c codex/<topic> origin/master`. Keep iterative pushes on the task branch to avoid repeated CI runs on `master`.
 - Review `git diff --stat`, relevant hunks and untracked files. Run `git diff --check`. Never rewrite shared history.
 - Commit when explicitly requested. For major changes, also commit once the relevant checks pass and the user confirms the change works as intended. No separate commit request is needed after confirmation.
 - Stage only task hunks with `git add -p` and new files by path. Review `git diff --cached` and run `git diff --cached --check`. Keep commits focused with imperative subjects.
 - Push, open PRs, merge or tag only when requested. Default to draft PRs describing changes, checks and migration impact. A `v*` tag can publish an image.
+- After pushing to `master`, find the GitHub Actions run for the pushed commit and wait for it to finish. Fix failures caused by your changes, commit and push the fixes, and wait for the new run. Repeat until CI passes. Share the passing run link or report any blocker.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
