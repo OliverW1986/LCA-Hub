@@ -27,7 +27,8 @@
 - Commit when explicitly requested. For major changes, also commit once the relevant checks pass and the user confirms the change works as intended. No separate commit request is needed after confirmation.
 - Stage only task hunks with `git add -p` and new files by path. Review `git diff --cached` and run `git diff --cached --check`. Keep commits focused with imperative subjects.
 - Push, open PRs, merge or tag only when requested. Default to draft PRs describing changes, checks and migration impact. A `v*` tag can publish an image.
-- After pushing to `master`, find the GitHub Actions run for the pushed commit and wait for it to finish. Fix failures caused by your changes, commit and push the fixes, and wait for the new run. Repeat until CI passes. Share the passing run link or report any blocker.
+- After pushing to `master`, run `bash scripts/wait-for-ci.sh 1` with an authenticated GitHub CLI (`gh auth login`). It waits for the push run for the checked-out branch and commit, prints its URL and shows failed job logs.
+- On exit 1, fix failures caused by your changes, commit and push, then rerun with round `2` or `3`. Keep the round number across fix commits. On exit 0, share the passing run link. On exit 2, resolve the tooling or run lookup issue without advancing the round. On exit 3, stop automatic fixes and pushes, report the run link and remaining failures, and wait for direction. If `gh` is unavailable, use the GitHub connector and apply the same three-round limit.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
