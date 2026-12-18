@@ -232,6 +232,8 @@ end
 $$;
 
 reset role;
+-- Allow the test runner to assume the worker role until this transaction rolls back.
+grant chapter_worker to current_user;
 set local role chapter_worker;
 select private.worker_tick();
 select private.worker_tick();
