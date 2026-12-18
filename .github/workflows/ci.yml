@@ -3,7 +3,7 @@ name: Verify and publish
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [master]
     tags: ["v*"]
 
 permissions:
@@ -87,4 +87,5 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
       - name: Record deployment digest
-        run: printf 'Image digest: %s\n' "${{ steps.release.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          printf 'Image digest: %s\n' "${{ steps.release.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"

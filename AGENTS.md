@@ -1,3 +1,33 @@
+# LCA chapter portal
+
+## Work in small steps
+
+- Start with `git status -sb`. Preserve existing edits and staged work. Trace the relevant symbol and nearest test before widening the search.
+- Locate the required Next.js guide with `rg -i -m 6 'topic' node_modules/next/dist/docs/llms.txt`. Paths are relative to the index. Use `rg -n '^##' file` to select sections.
+- Reuse prior results. Skip generated files, dependency trees and lockfile dumps. Summarize changes, checks and remaining risks without pasting logs.
+
+## Where to work
+
+- `@/` maps to `src/`. Follow nearby patterns in `src/app` (routes), `src/features` (logic and actions) and `src/components` (shared UI).
+- Reuse `src/server/access.ts` and `src/server/supabase.ts`. Preserve server authorization, MFA and row-level security. Never log or commit secrets or real member data.
+- Append timestamped SQL files to `supabase/migrations/`. `infra/bin/migrate` verifies applied checksums.
+
+## Verify the change
+
+- Match CI with Node 24 and `npm ci` on fresh checkouts. See `docs/local-setup.md` for preview and local Supabase.
+- Add regression tests for behavior changes. Iterate with `node --test --test-name-pattern='form' tests/workflows.test.ts` or similar.
+- Code changes → `npm run check` (lint, typecheck, unit tests). Docs only → check links and diff.
+- Before app PRs → `npm run build && npm run test:browser`. Playwright starts the standalone build. Install Chromium once with `npx playwright install chromium`.
+- SQL or permissions → extend and run `supabase/tests/workflows.sql` on a migrated, disposable database. Follow the database job in `.github/workflows/ci.yml`.
+
+## Git workflow
+
+- Continue on the task branch. For new work from a clean base, run `git fetch origin`, verify the target, then `git switch -c codex/<topic> origin/master`. CI checks PRs and pushes to `master`.
+- Review `git diff --stat`, relevant hunks and untracked files. Run `git diff --check`. Never rewrite shared history.
+- Commit when explicitly requested. For major changes, also commit once the relevant checks pass and the user confirms the change works as intended. No separate commit request is needed after confirmation.
+- Stage only task hunks with `git add -p` and new files by path. Review `git diff --cached` and run `git diff --cached --check`. Keep commits focused with imperative subjects.
+- Push, open PRs, merge or tag only when requested. Default to draft PRs describing changes, checks and migration impact. A `v*` tag can publish an image.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
