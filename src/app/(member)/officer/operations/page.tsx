@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { officer } from "@/server/access";
 import { chapterDate } from "@/server/data";
 import { createAudience,createEvent,createTask,recordAttendance,reviewVolunteer,saveDuty } from "@/features/operations/actions";
@@ -34,7 +35,7 @@ export default async function OfficerOperations({searchParams}:{searchParams:Pro
     db.from("attendance").select("status,recorded_at,events(title),members(display_name)").order("recorded_at",{ascending:false}).limit(30),
   ]);
   const people=members.data??[];
-  return <><Heading title="Chapter operations"/><div className="stack"><Notice text={(await searchParams).notice}/>
+  return <><Heading title="Chapter operations" action={<Link href="/officer/shifts" className="button secondary">Shift schedules</Link>}/><div className="stack"><Notice text={(await searchParams).notice}/>
     <div className="columns">
       <form className="card panel stack" action={createEvent}><h2>New event</h2>
         <Field label="Title"><input name="title" required maxLength={160}/></Field>

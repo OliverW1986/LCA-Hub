@@ -6,6 +6,7 @@ import { Empty, Heading, Notice } from "@/components/ui/controls";
 const tools = [
   ["/officer/announcements/new","New announcement","Write and schedule a chapter announcement."],
   ["/officer/operations","Chapter operations","Events, attendance, duty schedules, and volunteer hours."],
+  ["/officer/shifts","Shift schedules","Assign shift crews, check coverage, and set reminders."],
   ["/officer/forms","Forms","Build a form, assign it, and review responses."],
   ["/officer/tables","Configurable tables","Create tables and manage editing access."],
   ["/officer/workspaces","Workspaces","Customize your officer dashboard and reminders."],

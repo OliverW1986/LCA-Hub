@@ -313,8 +313,158 @@ begin
   end if;
 end
 $$;
+-- Exercise roster writes as an officer and contact reads as an ordinary member.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true),
+  set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal2"}',true);
+do $$
+declare
+  sober uuid := (select id from public.shift_schedules where name='Sober Shifts');
+  today date := (now() at time zone 'America/Chicago')::date;
+  schedule uuid;
+  version integer;
+  roster jsonb;
+begin
+  perform public.chapter_save_shift_days(sober,0,'[
+    {"day":"2026-03-07","status":"published","required":[null,null,null],"members":[[],[],[]]},
+    {"day":"2026-10-31","status":"published","required":[null,null,null],"members":[[],[],[]]}
+  ]');
+  schedule := public.chapter_save_shift_schedule(null,0,'{
+    "name":"Test Shift","roles":[{"label":"Driver","required":2},{"label":"Monitor","required":1}],
+    "starts":"00:00","ends":"00:00","nextDay":true,"showHome":true,"shared":false,
+    "reminderTime":"00:00","reminderText":"{schedule}: {roles} at {start}"
+  }');
+  perform set_config('lca.test.shift_schedule',schedule::text,true);
+  roster := jsonb_build_array(
+    jsonb_build_object('day',today,'status','published','required','[null,0]'::jsonb,
+      'members','[["20000000-0000-4000-8000-000000000001","20000000-0000-4000-8000-000000000001"],["20000000-0000-4000-8000-000000000001"]]'::jsonb),
+    jsonb_build_object('day',today+1,'status','published','required','[null,null]'::jsonb,
+      'members','[["20000000-0000-4000-8000-000000000001"],[]]'::jsonb),
+    jsonb_build_object('day',today+2,'status','not_needed','required','[null,null]'::jsonb,'members','[[],[]]'::jsonb)
+  );
+  version := public.chapter_save_shift_days(schedule,0,roster);
+  if version <> 1 or (select count(*) from public.shift_assignments a join public.shift_days d on d.id=a.shift_id
+    where d.schedule_id=schedule and d.day=today) <> 2 then
+    raise exception 'Bulk save did not deduplicate assignees per role';
+  end if;
+  begin
+    perform public.chapter_save_shift_days(schedule,0,roster);
+    raise exception 'Stale roster save succeeded';
+  exception when serialization_failure then null;
+  end;
+  if not exists(select 1 from public.chapter_shift_conflicts(sober,today,today)
+    where member_id='20000000-0000-4000-8000-000000000001') then
+    raise exception 'An overlap with another published schedule was missed';
+  end if;
+  perform public.chapter_set_phone('+12025550142');
+end $$;
+reset role;
+
+do $$
+begin
+  if (select ends_at-starts_at from private.published_shifts where day='2026-03-07' and name='Sober Shifts')
+      is distinct from interval '23 hours'
+    or (select ends_at-starts_at from private.published_shifts where day='2026-10-31' and name='Sober Shifts')
+      is distinct from interval '25 hours' then
+    raise exception 'Sober shifts did not retain the 5 PM local handoff across DST';
+  end if;
+end $$;
+insert into public.push_subscriptions(member_id,endpoint,keys)
+values ('20000000-0000-4000-8000-000000000001','https://fcm.googleapis.com/test-shift','{}');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000002',true),
+  set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","aal":"aal1"}',true);
+do $$
+begin
+  if exists(select 1 from public.shift_assignments) or exists(select 1 from public.chapter_my_shifts()) then
+    raise exception 'Someone else''s roster assignments leaked';
+  end if;
+  if not exists(select 1 from public.chapter_home_shifts() where name='Test Shift' and contacts @> '[{"phone":"+12025550142"}]')
+    or not exists(select 1 from public.chapter_home_shifts() where name='Test Shift' and starts_at>now() and contacts is null)
+    or exists(select 1 from public.chapter_home_shifts() where starts_at>now() and contacts is not null) then
+    raise exception 'Home contacts were not limited to the current shift';
+  end if;
+  begin
+    perform public.chapter_update_shift_roster(current_setting('lca.test.shift_schedule')::uuid,1,'[]','{}',true);
+    raise exception 'A member reset a roster';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+set local role chapter_worker;
+select private.worker_shift_tick();
+select private.worker_shift_tick();
+reset role;
+do $$
+begin
+  if (select count(*) from public.notifications where source_key like 'shift:%'
+      and member_id='20000000-0000-4000-8000-000000000001' and title='Test Shift: Driver, Monitor at 12:00 AM') <> 1
+    or (select count(*) from public.job_queue j join public.notifications n on n.id::text=j.payload->>'notification'
+      where n.source_key like 'shift:%') <> 1 then
+    raise exception 'Day-of reminders were missing, sent early, or duplicated';
+  end if;
+end $$;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true),
+  set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal2"}',true);
+select public.chapter_save_shift_days(current_setting('lca.test.shift_schedule')::uuid,1,
+  jsonb_build_array(jsonb_build_object('day',(now() at time zone 'America/Chicago')::date,'status','published',
+    'required','[null,null]'::jsonb,'members','[["20000000-0000-4000-8000-000000000002"],[]]'::jsonb)));
+reset role;
+set local role chapter_worker;
+select private.worker_shift_tick();
+do $$
+begin
+  if exists(select 1 from private.worker_claim(25) where shift_reminder and endpoint is not null) then
+    raise exception 'A replaced assignee still had a deliverable push';
+  end if;
+end $$;
+reset role;
+do $$
+begin
+  if not exists(select 1 from public.notifications where source_key like 'shift:%'
+    and member_id='20000000-0000-4000-8000-000000000002' and title='Test Shift: Driver at 12:00 AM') then
+    raise exception 'The same-day replacement did not receive a reminder';
+  end if;
+end $$;
+
+set local role authenticated;
+do $$
+declare
+  schedule uuid := current_setting('lca.test.shift_schedule')::uuid;
+  tomorrow date := (now() at time zone 'America/Chicago')::date+1;
+  other_year date := date_trunc('year',now())::date-1;
+  removed_shift uuid := (select id from public.shift_days where schedule_id=schedule and day=tomorrow);
+begin
+  perform public.chapter_update_shift_roster(schedule,2,
+    jsonb_build_array(jsonb_build_object('day',other_year,'status','draft','required','[null,null]'::jsonb,
+      'members','[[],[]]'::jsonb)),array[tomorrow],false);
+  if exists(select 1 from public.shift_days where id=removed_shift)
+    or exists(select 1 from public.shift_assignments where shift_id=removed_shift)
+    or not exists(select 1 from public.shift_days where schedule_id=schedule and day=other_year) then
+    raise exception 'Single-date removal and addition did not save together';
+  end if;
+  begin
+    perform public.chapter_update_shift_roster(schedule,2,'[]','{}',true);
+    raise exception 'A stale reset was accepted';
+  exception when serialization_failure then null;
+  end;
+  perform public.chapter_update_shift_roster(schedule,3,'[]','{}',true);
+  if exists(select 1 from public.shift_days where schedule_id=schedule)
+    or not exists(select 1 from public.shift_days d join public.shift_schedules s on s.id=d.schedule_id where s.name='Sober Shifts')
+    or not exists(select 1 from public.shift_schedules where id=schedule and reminder_time='00:00')
+    or exists(select 1 from public.chapter_home_shifts() where name='Test Shift') then
+    raise exception 'Reset did not clear only the selected schedule dates and coverage';
+  end if;
+end $$;
+reset role;
+
 update public.members set status='suspended' where id='20000000-0000-4000-8000-000000000002';
 set local role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000002',true),
+  set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","aal":"aal1"}',true);
 do $$
 begin
   if private.actor() is not null or exists(select 1 from public.events) then raise exception 'Suspended member retained access'; end if;

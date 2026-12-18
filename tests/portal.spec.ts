@@ -16,7 +16,7 @@ test("fictional dashboard renders and fits the viewport",async({page,isMobile})=
 });
 
 test("direct member, administration, and attachment URLs require sign-in",async({page,request})=>{
-  for(const path of ["/tasks","/admin","/api/files/10000000-0000-4000-8000-000000000001"]){
+  for(const path of ["/tasks","/shifts","/officer/shifts","/admin","/api/files/10000000-0000-4000-8000-000000000001"]){
     await page.goto(path);
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole("heading",{name:"Chapter sign-in"})).toBeVisible();

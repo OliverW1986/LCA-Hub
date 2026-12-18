@@ -23,7 +23,7 @@ export default async function Settings({searchParams}:{searchParams:Promise<{not
       <h2>Contact information</h2>
       {phone.error ? <Notice text="Unable to load your phone number." /> : <form className="stack" action={setPhone}>
         <PhoneField value={phone.data?.phone}/>
-        <p className="muted">Chapter administrators can see this number. Leave it blank to remove it.</p>
+        <p className="muted">Chapter administrators can see this number. On-duty contact rosters can show it to signed-in chapter members during your shift. Leave it blank to remove it.</p>
         <button className="button primary">Save phone number</button>
       </form>}
     </section>

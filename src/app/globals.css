@@ -145,3 +145,26 @@ td input { min-width: 100px; }
   .stat strong { font-size: 1.21rem; }
   .section-card,.panel { padding: 15px; }
 }
+
+.shift-table-wrap { overflow-x: auto; }
+.shift-table { width: 100%; border-collapse: collapse; text-align: left; }
+.shift-table :is(th, td) { min-width: 9rem; padding: .65rem; vertical-align: top; border-bottom: 1px solid var(--border); }
+.shift-table :is(input, select) { width: 100%; }
+.shift-table .check input { width: auto; }
+.shift-table .field { margin-top: .5rem; }
+.shift-assignee { margin: 0 .25rem .25rem 0; cursor: pointer; }
+.shift-picker { max-height: 12rem; overflow-y: auto; }
+.shift-mobile-role { display: none; }
+.shift-coverage-table :is(th, td) { min-width: 7rem; }
+.shift-open-count { display: block; }
+.shift-remove-date { font-size: .8rem; padding: .25rem .55rem; }
+.shift-roster-controls { min-width: 0; }
+.shift-roster-toolbar { position: sticky; top: 0; z-index: 2; padding: .65rem; }
+
+@media (max-width: 680px) {
+  .shift-table:not(.shift-coverage-table), .shift-table:not(.shift-coverage-table) :is(tbody, tr, th, td) { display: block; }
+  .shift-table:not(.shift-coverage-table) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .shift-table:not(.shift-coverage-table) tr { margin-bottom: .75rem; border: 1px solid var(--border); border-radius: .5rem; }
+  .shift-table:not(.shift-coverage-table) tr td:last-child { border-bottom: 0; }
+  .shift-mobile-role { display: block; font-weight: 600; }
+}

@@ -51,3 +51,25 @@ test("attachment signatures and spreadsheet protections are enforced",()=>{
   assert.equal(mimeOf(new TextEncoder().encode("<script>")) ,null);
   assert.equal(csv([["=1+1","two \"quotes\"",42]]),"\"'=1+1\",\"two \"\"quotes\"\"\",\"42\"");
 });
+
+test("shift date ranges follow selected weekdays and include both endpoints", async () => {
+  const { shiftDates } = await import("../src/features/shifts/model.ts");
+  assert.deepEqual(shiftDates("2026-03-06","2026-03-10",[0,5]),["2026-03-06","2026-03-08"]);
+  assert.deepEqual(shiftDates("2026-03-10","2026-03-06",[0,5]),[]);
+});
+
+test("shift coverage respects date overrides, active assignees and dates with no shift needed", async () => {
+  const { roleCoverage, shiftCoverage } = await import("../src/features/shifts/model.ts");
+  const roles = [{ label: "Driver", required: 2 }, { label: "Monitor", required: 1 }];
+  const active = new Set(["member-a"]);
+  const shift = { day: "2026-11-01", status: "published" as const, required: [null, 0], members: [["member-a", "inactive"], []] };
+  assert.equal(shiftCoverage(shift, roles, active), "Needs 1 Driver");
+  assert.deepEqual(roleCoverage(shift, roles, active), [
+    { role: "Driver", required: 2, assigned: 1, open: 1 },
+    { role: "Monitor", required: 0, assigned: 0, open: 0 },
+  ]);
+  assert.deepEqual(roleCoverage({ ...shift, status: "not_needed" }, roles, active)[0],
+    { role: "Driver", required: 0, assigned: 0, open: 0 });
+  assert.equal(shiftCoverage({ ...shift, required: [1, 0] }, roles, active), "Covered");
+  assert.equal(shiftCoverage({ ...shift, status: "not_needed" }, roles, active), "No shift needed");
+});
