@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Heading, Notice } from "@/components/ui/controls";
 import { ShiftRoster } from "@/features/shifts/roster";
-import { ShiftSettings } from "@/features/shifts/settings";
+import { ShiftScheduleRemoval, ShiftSettings } from "@/features/shifts/settings";
 import type { ShiftDay, ShiftPerson, ShiftSchedule } from "@/features/shifts/model";
 import { officer } from "@/server/access";
 import { centralInput } from "@/server/chapter-time";
@@ -11,7 +11,7 @@ type StoredDay = Pick<ShiftDay, "day" | "status" | "required"> & {
 };
 
 export default async function OfficerShifts({ searchParams }: {
-  searchParams: Promise<{ schedule?: string; year?: string; new?: string }>;
+  searchParams: Promise<{ schedule?: string; year?: string; new?: string; deleted?: string }>;
 }) {
   const { db, account } = await officer();
   const query = await searchParams;
@@ -23,8 +23,11 @@ export default async function OfficerShifts({ searchParams }: {
   const schedules = result.data as ShiftSchedule[];
   const schedule = schedules.find((item) => item.id === query.schedule) ?? schedules.find((item) => item.show_home) ?? schedules[0];
 
+  const notice = query.deleted === "1" ? "Schedule deleted." : undefined;
+
   if (query.new || !schedule) return <>
-    <Heading title="Shift schedules" action={<Link className="button secondary" href="/officer/shifts">View rosters</Link>}/>
+    <Heading title="Shift schedules" action={schedule && <Link className="button secondary" href="/officer/shifts">View rosters</Link>}/>
+    <Notice text={notice}/>
     <ShiftSettings/>
   </>;
 
@@ -48,6 +51,7 @@ export default async function OfficerShifts({ searchParams }: {
   return <>
     <Heading title="Shift schedules" action={<Link className="button primary" href="/officer/shifts?new=1">New schedule</Link>}/>
     <div className="stack">
+      <Notice text={notice}/>
       <nav aria-label="Schedules" className="row">{schedules.map((item) =>
         <Link key={item.id} href={`/officer/shifts?schedule=${item.id}&year=${year}`}
           className={`button ${item.id === schedule.id ? "primary" : "secondary"}`}
@@ -58,7 +62,13 @@ export default async function OfficerShifts({ searchParams }: {
         <h2>{year}</h2>
         <Link className="button secondary" href={`${scheduleUrl}&year=${year + 1}`}>{year + 1}</Link>
       </div>
-      {editable && <details><summary>Schedule settings</summary><ShiftSettings key={`${schedule.id}-${schedule.version}`} schedule={schedule} canRestrict={!schedule.owner_id || schedule.owner_id === account.id || account.admin}/></details>}
+      {editable && <details>
+        <summary>Schedule settings</summary>
+        <div className="stack" key={`${schedule.id}-${schedule.version}`}>
+          <ShiftSettings schedule={schedule} canRestrict={!schedule.owner_id || schedule.owner_id === account.id || account.admin}/>
+          <ShiftScheduleRemoval schedule={schedule}/>
+        </div>
+      </details>}
       {days.error || people.error || conflicts.error ? <Notice text="The shift roster could not be loaded."/> :
         <ShiftRoster key={`${schedule.id}-${year}-${schedule.version}`} schedule={schedule} year={year}
           initial={roster} people={people.data as ShiftPerson[]} conflicts={conflicts.data} editable={editable}/>}

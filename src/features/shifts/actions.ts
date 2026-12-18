@@ -35,6 +35,19 @@ export async function saveShiftSettings(form: FormData) {
   redirect(`/officer/shifts?schedule=${data}`);
 }
 
+export async function deleteShiftSchedule(schedule: string, version: number) {
+  const { db } = await officer();
+  const { error } = await db.rpc("chapter_delete_shift_schedule", { p_schedule: schedule, p_version: version });
+  if (error) return error.code === "40001"
+    ? "The schedule changed or is no longer editable. Reload before trying again."
+    : "The schedule could not be deleted. Please try again.";
+
+  revalidatePath("/");
+  revalidatePath("/shifts");
+  revalidatePath("/officer/shifts");
+  redirect("/officer/shifts?deleted=1");
+}
+
 export async function saveShiftDays(schedule: string, version: number, changes: {
   days: ShiftDay[]; removed: string[]; reset?: boolean;
 }) {

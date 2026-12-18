@@ -390,6 +390,11 @@ begin
     raise exception 'A member reset a roster';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform public.chapter_delete_shift_schedule(current_setting('lca.test.shift_schedule')::uuid,1);
+    raise exception 'A member deleted a schedule';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 reset role;
 set local role chapter_worker;
@@ -457,6 +462,52 @@ begin
     or not exists(select 1 from public.shift_schedules where id=schedule and reminder_time='00:00')
     or exists(select 1 from public.chapter_home_shifts() where name='Test Shift') then
     raise exception 'Reset did not clear only the selected schedule dates and coverage';
+  end if;
+end $$;
+reset role;
+
+set local role authenticated;
+select public.chapter_save_shift_days(current_setting('lca.test.shift_schedule')::uuid,4,
+  jsonb_build_array(jsonb_build_object('day',(now() at time zone 'America/Chicago')::date,'status','published',
+    'required','[null,null]'::jsonb,'members','[["20000000-0000-4000-8000-000000000001"],[]]'::jsonb)));
+select set_config('lca.test.delete_shift_id',(select d.id::text from public.shift_days d
+  where d.schedule_id=current_setting('lca.test.shift_schedule')::uuid),true);
+reset role;
+set local role chapter_worker;
+select private.worker_shift_tick();
+reset role;
+do $$
+begin
+  if not exists(select 1 from public.job_queue j join public.notifications n on n.id::text=j.payload->>'notification'
+    where n.source_key='shift:'||current_setting('lca.test.delete_shift_id') and j.finished_at is null) then
+    raise exception 'Deletion fixture did not queue a reminder';
+  end if;
+end $$;
+
+set local role authenticated;
+do $$
+declare schedule uuid := current_setting('lca.test.shift_schedule')::uuid;
+begin
+  begin
+    perform public.chapter_delete_shift_schedule(schedule,4);
+    raise exception 'A stale schedule deletion succeeded';
+  exception when serialization_failure then null;
+  end;
+  perform public.chapter_delete_shift_schedule(schedule,5);
+  if exists(select 1 from public.shift_schedules where id=schedule)
+    or exists(select 1 from public.shift_days where schedule_id=schedule)
+    or exists(select 1 from public.shift_assignments where shift_id=current_setting('lca.test.delete_shift_id')::uuid)
+    or exists(select 1 from public.chapter_home_shifts() where name='Test Shift')
+    or not exists(select 1 from public.shift_schedules where name='Sober Shifts') then
+    raise exception 'Schedule deletion did not remove exactly the selected schedule and its roster';
+  end if;
+end $$;
+reset role;
+set local role chapter_worker;
+do $$
+begin
+  if exists(select 1 from private.worker_claim(25) where shift_reminder and endpoint is not null) then
+    raise exception 'A deleted schedule still had a deliverable push';
   end if;
 end $$;
 reset role;

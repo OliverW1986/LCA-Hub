@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { Field, Notice } from "@/components/ui/controls";
-import { saveShiftSettings } from "./actions";
+import { deleteShiftSchedule, saveShiftSettings } from "./actions";
 import { defaultReminder, type ShiftSchedule } from "./model";
 
 export function ShiftSettings({ schedule, canRestrict = true }: { schedule?: ShiftSchedule; canRestrict?: boolean }) {
@@ -39,5 +39,20 @@ export function ShiftSettings({ schedule, canRestrict = true }: { schedule?: Shi
       <p className="muted">Use {"{schedule}"}, {"{roles}"} and {"{start}"} to include shift details.</p>
     </div>
     <button className="button primary" disabled={pending}>Save settings</button>
+  </form>;
+}
+
+export function ShiftScheduleRemoval({ schedule }: { schedule: ShiftSchedule }) {
+  const [notice, action, pending] = useActionState(
+    () => deleteShiftSchedule(schedule.id, schedule.version), "",
+  );
+  return <form action={action} className="card panel stack" onSubmit={(event) => {
+    if (!window.confirm(`Permanently delete ${schedule.name} and all its dates, assignments, and reminder settings?`)) {
+      event.preventDefault();
+    }
+  }}>
+    <p>Delete this schedule and all of its dates and assignments.</p>
+    <Notice text={notice}/>
+    <button className="button secondary" disabled={pending}>Delete schedule</button>
   </form>;
 }
