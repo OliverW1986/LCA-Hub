@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+test_host=oliverw@192.168.1.170
+staging_dir=$(ssh "$test_host" 'mktemp -d /tmp/lca-deploy.XXXXXXXX')
+
+if [[ ! "$staging_dir" =~ ^/tmp/lca-deploy\.[a-zA-Z0-9]{8}$ ]]; then
+  echo "Unexpected staging directory from $test_host." >&2
+  exit 1
+fi
+
+cleanup() {
+  ssh -o BatchMode=yes "$test_host" "rm -rf -- '$staging_dir'" ||
+    echo "Could not remove $staging_dir on $test_host." >&2
+}
+trap cleanup EXIT
+
+rsync -az \
+  --exclude='.git' \
+  --exclude='.env*' \
+  --exclude='node_modules' \
+  --exclude='.next' \
+  --exclude='/infra/vendor/' \
+  "$root/" "$test_host:$staging_dir/"
+
+ssh -t "$test_host" "
+  sudo rsync -a '$staging_dir/' /opt/lca/ &&
+  cd /opt/lca &&
+  sudo infra/bin/deploy-test-app --check &&
+  sudo CHAPTER_COMPOSE_OVERRIDE=/etc/lca/compose.test.yml CHAPTER_DEPLOY_ENV=/etc/lca/compose.env infra/bin/migrate &&
+  sudo infra/bin/deploy-test-app
+"
