@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, CalendarDays, CheckSquare2, Megaphone, UsersRound } from "lucide-react";
 import { chapterDate } from "@/server/data";
@@ -9,9 +10,9 @@ export type Announcement = { id: string; title: string; body_doc: unknown; publi
 export type ChapterEvent = { id: string; title: string; starts_at: string; location: string; kind: string };
 export type DashboardTask = { id: string; title: string; due_at: string | null };
 
-export function Dashboard({ name, announcements, events, tasks, memberCount, taskCount, eventCount, preview = false }: {
+export function Dashboard({ name, announcements, events, tasks, memberCount, taskCount, eventCount, onDuty, preview = false }: {
   name: string; announcements: Announcement[]; events: ChapterEvent[]; tasks: DashboardTask[];
-  memberCount: number; taskCount: number; eventCount: number; preview?: boolean;
+  memberCount: number; taskCount: number; eventCount: number; onDuty?: ReactNode; preview?: boolean;
 }) {
   const stats = [
     { title: "Open tasks", count: taskCount, icon: CheckSquare2, href: "/tasks", color: "lavender" },
@@ -28,6 +29,7 @@ export function Dashboard({ name, announcements, events, tasks, memberCount, tas
       </div>
       <div className="hero-pattern" aria-hidden="true"><b>Λ</b><b>Χ</b><b>Α</b></div>
     </section>
+    {onDuty}
     <section className="stats-grid" aria-label="Chapter summary">
       {stats.map(({ title, count, icon: Icon, href, color }) => {
         const contents = <><span className={`stat-icon ${color}`}><Icon size={22}/></span><span><strong>{count}</strong><small>{title}</small></span>{!preview && <ArrowRight className="stat-arrow" size={17}/>}</>;

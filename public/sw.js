@@ -19,8 +19,11 @@ self.addEventListener("fetch", (event) => {
   }
 });
 self.addEventListener("push", (event) => {
+  let shiftReminder = false;
+  try { shiftReminder = event.data?.json()?.shiftReminder === true; } catch {}
   event.waitUntil(self.registration.showNotification("Lambda Chi Alpha", {
-    body: "You have a new chapter update.", icon: "/brand/icon-192.png", tag: "chapter-update",
+    body: shiftReminder ? "You have a shift today. Open your inbox for details." : "You have a new chapter update.",
+    icon: "/brand/icon-192.png", tag: shiftReminder ? "shift-reminder" : "chapter-update",
   }));
 });
 self.addEventListener("notificationclick", (event) => {

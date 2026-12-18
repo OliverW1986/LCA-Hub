@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { officer } from "@/server/access";
 import { complete } from "@/server/data";
+import { normalizePhone,phoneError } from "./phone";
 
 export async function invite(_: {text?:string;code?:string}, form:FormData): Promise<{text?:string;code?:string}> {
   const {db}=await officer(true);
@@ -18,6 +20,21 @@ export async function revokeInvite(form:FormData){
 export async function memberAccess(form:FormData){
   const {db}=await officer(true);
   complete(await db.rpc("chapter_member_access",{p_member:form.get("id"),p_status:form.get("status"),p_role:form.get("role")}),"/admin");
+}
+
+export async function removeMember(form:FormData){
+  const {db}=await officer(true);
+  complete(await db.rpc("chapter_remove_member",{p_member:form.get("id")}),"/admin");
+}
+
+export async function editMemberProfile(form:FormData){
+  const {db}=await officer(true);
+  const input=form.get("phone");
+  const phone=normalizePhone(input);
+  if(!phone && input!=="") redirect("/admin?notice="+encodeURIComponent(phoneError));
+  complete(await db.rpc("chapter_edit_member_profile",{
+    p_member:form.get("id"),p_name:form.get("name"),p_phone:phone,
+  }),"/admin");
 }
 
 export async function handoff(form:FormData){

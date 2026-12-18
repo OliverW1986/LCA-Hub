@@ -20,7 +20,8 @@ async function deliver(job) {
   if(!job.endpoint)return {error:null,gone:false};
   if(!validEndpoint(job.endpoint))return {error:"Unsupported push endpoint",gone:true};
   try{
-    await webpush.sendNotification({endpoint:job.endpoint,keys:job.keys},null,{TTL:300,timeout:7000});
+    const payload = job.shift_reminder ? JSON.stringify({shiftReminder:true}) : null;
+    await webpush.sendNotification({endpoint:job.endpoint,keys:job.keys},payload,{TTL:300,timeout:7000});
     return {error:null,gone:false};
   }catch(error){
     const status=Number(error.statusCode)||0;
@@ -31,6 +32,7 @@ async function deliver(job) {
 await database.connect();
 try{
   await database.query("select private.worker_tick()");
+  await database.query("select private.worker_shift_tick()");
   if(hasPush){
     const {rows}=await database.query("select * from private.worker_claim(15)");
     for(let offset=0;offset<rows.length;offset+=5){

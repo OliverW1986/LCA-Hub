@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { client, configured } from "@/server/supabase";
 import { session } from "@/server/access";
+import { normalizePhone, phoneError } from "./phone";
 
 function notice(path: string, message: string): never {
   redirect(path + "?notice=" + encodeURIComponent(message));
@@ -22,7 +23,9 @@ export async function passwordAuth(form: FormData) {
     if (!name || name.length > 90 || password.length < 12 || password.length > 72) {
       notice("/login", "Enter a name and a password between 12 and 72 characters.");
     }
-    const { error } = await db.auth.signUp({ email, password, options: { data: { display_name: name } } });
+    const phone = normalizePhone(form.get("phone"));
+    if (!phone) notice("/login", phoneError);
+    const { error } = await db.auth.signUp({ email, password, options: { data: { display_name: name, chapter_phone: phone } } });
     if (error && !["user_already_exists", "email_exists"].includes(error.code ?? "")) {
       notice("/login", "Could not send verification. Check your email address and try again later.");
     }
