@@ -53,7 +53,11 @@ jobs:
           infra/bin/compose up -d --wait db auth storage rest api-gw
           infra/bin/migrate
       - name: Verify RLS, enrollment, forms, capacity, and scheduled work
-        run: infra/bin/compose exec -T db psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/workflows.sql
+        # The fixture switches roles, including to chapter_worker.
+        run: infra/bin/compose exec -T db psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < supabase/tests/workflows.sql
+      - name: Show database logs on failure
+        if: failure()
+        run: infra/bin/compose logs --no-color --tail 150 db
       - name: Stop test stack
         if: always()
         run: infra/bin/compose down --volumes
