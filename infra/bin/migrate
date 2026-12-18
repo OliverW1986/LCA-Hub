@@ -12,11 +12,11 @@ for file in "$root"/supabase/migrations/*.sql; do
   {
     printf "begin;\nselect pg_advisory_xact_lock(79328614);\n"
     printf "do \$check\$ begin if exists(select 1 from chapter_migrations.applied where name='%s' and checksum<>'%s') then raise exception 'Applied migration checksum mismatch'; end if; end \$check\$;\n" "$name" "$checksum"
-    printf "select not exists(select 1 from chapter_migrations.applied where name='%s') as apply \\gset\n" "$name"
-    printf "\\if :apply\n"
+    printf "select not exists(select 1 from chapter_migrations.applied where name='%s') as apply %s\n" "$name" '\gset'
+    printf '%s\n' '\if :apply'
     sed '1{/^begin;$/d;};${/^commit;$/d;}' "$file"
     printf "\ninsert into chapter_migrations.applied(name,checksum) values ('%s','%s');\n" "$name" "$checksum"
-    printf "\\endif\ncommit;\n"
+    printf '%s\n' '\endif' 'commit;'
   } | "${sql[@]}" -q
 done
 "${sql[@]}" -c "notify pgrst, 'reload schema'"
