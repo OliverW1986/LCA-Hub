@@ -18,6 +18,8 @@ insert into public.members(id,auth_user_id,display_name) values
 insert into public.member_roles values
   ('20000000-0000-4000-8000-000000000001','admin'),
   ('20000000-0000-4000-8000-000000000002','member');
+insert into public.member_contacts values
+  ('20000000-0000-4000-8000-000000000002','member@example.org',false);
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true),
@@ -30,19 +32,63 @@ begin
     raise exception 'MFA bypass';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform public.chapter_pending_invitations();
+    raise exception 'Invite codes were available before MFA';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.chapter_remove_member('20000000-0000-4000-8000-000000000002');
+    raise exception 'Member removal bypassed MFA';
+  exception when insufficient_privilege then null;
+  end;
 end
 $$;
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal2"}',true);
 select set_config('lca.test.token',public.chapter_invite('invited@example.org','member'),true);
 select set_config('lca.test.revoked',current_setting('lca.test.token'),true);
+select set_config('lca.test.revoked_id',(select id::text from public.chapter_pending_invitations()
+  where email='invited@example.org'),true);
 select set_config('lca.test.token',public.chapter_invite('invited@example.org','member'),true);
 select set_config('lca.test.azure_verified',public.chapter_invite('microsoft-test-invited@example.org','member'),true);
 select set_config('lca.test.azure_unverified',public.chapter_invite('microsoft-test-unverified@example.org','member'),true);
+do $$
+begin
+  if (select code from public.chapter_pending_invitations() where email='invited@example.org')
+    is distinct from current_setting('lca.test.token') then
+    raise exception 'Pending list did not return the current invite code';
+  end if;
+  if exists(select 1 from public.chapter_pending_invitations() where id=current_setting('lca.test.revoked_id')::uuid) then
+    raise exception 'Revoked code appeared in the pending list';
+  end if;
+  if not exists(select 1 from public.member_contacts where email='member@example.org' and not share_email) then
+    raise exception 'Administrator could not read the member contact';
+  end if;
+end
+$$;
+
+-- Invites issued before this migration show no code and still redeem normally.
+reset role;
+update public.invitations set encrypted_code=null where email='microsoft-test-invited@example.org';
+set local role authenticated;
+do $$
+begin
+  if not exists(select 1 from public.chapter_pending_invitations()
+    where email='microsoft-test-invited@example.org' and code is null) then
+    raise exception 'An existing hash-only invite was missing from the pending list';
+  end if;
+end
+$$;
 
 select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000005',true),
   set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000005","aal":"aal1","amr":[{"method":"oauth"}]}',true);
 do $$
 begin
+  begin
+    perform public.chapter_pending_invitations();
+    raise exception 'Non-admin read invite codes';
+  exception when insufficient_privilege then null;
+  end;
   begin
     if public.chapter_redeem(current_setting('lca.test.azure_unverified'),'Unverified Microsoft invitee') then
       raise exception 'Unverified Microsoft identity redeemed an invitation';
@@ -251,6 +297,74 @@ set local role authenticated;
 do $$
 begin
   if private.actor() is not null or exists(select 1 from public.events) then raise exception 'Suspended member retained access'; end if;
+end
+$$;
+reset role;
+
+-- Remove a suspended member with chapter history and an outstanding invitation.
+update public.announcements set author_id='20000000-0000-4000-8000-000000000002'
+  where id=current_setting('lca.test.news')::uuid;
+insert into public.form_assignments values
+  (current_setting('lca.test.form')::uuid,'20000000-0000-4000-8000-000000000002');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true),
+  set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal2"}',true);
+do $$
+begin
+  begin
+    perform public.chapter_remove_member('20000000-0000-4000-8000-000000000001');
+    raise exception 'Administrator removed their own membership' using errcode='ZZ001';
+  exception when raise_exception then
+    if sqlerrm <> 'You cannot remove your own membership.' then raise; end if;
+  end;
+  perform public.chapter_invite('member@example.org','member');
+  perform public.chapter_remove_member('20000000-0000-4000-8000-000000000002');
+  if exists(select 1 from public.chapter_pending_invitations() where email='member@example.org') then
+    raise exception 'An outstanding invitation survived removal';
+  end if;
+end
+$$;
+reset role;
+do $$
+declare removed_id constant uuid := '20000000-0000-4000-8000-000000000002';
+begin
+  if exists(select 1 from public.members where id=removed_id)
+    or exists(select 1 from public.member_contacts where member_id=removed_id)
+    or exists(select 1 from public.member_roles where member_id=removed_id)
+    or exists(select 1 from public.duty_schedules where member_id=removed_id)
+    or exists(select 1 from public.form_assignments where member_id=removed_id) then
+    raise exception 'Member or dependent access data survived removal';
+  end if;
+  if not exists(select 1 from public.audit_events where action='member.removed' and target_id=removed_id)
+    or not exists(select 1 from public.announcements where id=current_setting('lca.test.news')::uuid and author_id is null)
+    or not exists(select 1 from public.form_responses where campaign_id=current_setting('lca.test.form')::uuid
+      and member_id is null and status='submitted') then
+    raise exception 'Removal lost chapter history';
+  end if;
+end
+$$;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000003',true),
+  set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","aal":"aal1"}',true);
+do $$
+begin
+  if exists(select 1 from public.form_campaigns where id=current_setting('lca.test.form')::uuid) then
+    raise exception 'Removing the last assignee exposed the campaign';
+  end if;
+  begin
+    perform public.chapter_remove_member('20000000-0000-4000-8000-000000000001');
+    raise exception 'Member called the admin removal action';
+  exception when insufficient_privilege then null;
+  end;
+end
+$$;
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000002',true),
+  set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","aal":"aal1"}',true);
+do $$
+begin
+  if public.my_account() is not null or exists(select 1 from public.events) then
+    raise exception 'Removed member retained access';
+  end if;
 end
 $$;
 reset role;

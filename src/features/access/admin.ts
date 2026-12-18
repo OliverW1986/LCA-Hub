@@ -20,6 +20,11 @@ export async function memberAccess(form:FormData){
   complete(await db.rpc("chapter_member_access",{p_member:form.get("id"),p_status:form.get("status"),p_role:form.get("role")}),"/admin");
 }
 
+export async function removeMember(form:FormData){
+  const {db}=await officer(true);
+  complete(await db.rpc("chapter_remove_member",{p_member:form.get("id")}),"/admin");
+}
+
 export async function handoff(form:FormData){
   const {db}=await officer(true);
   complete(await db.rpc("chapter_handoff",{p_from:form.get("from"),p_to:form.get("to"),p_role:form.get("role")}),"/admin");
