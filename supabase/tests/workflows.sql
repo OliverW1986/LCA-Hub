@@ -132,7 +132,7 @@ select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001'
 reset role;
 insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data)
 values ('10000000-0000-4000-8000-000000000006','request-test@example.org',null,
-  '{"provider":"email"}','{"display_name":"Test applicant"}');
+  '{"provider":"email"}','{"display_name":"Test applicant","chapter_phone":"+12025550110"}');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000006',true),
   set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000006","aal":"aal1","amr":[{"method":"password"}]}',true);
@@ -153,7 +153,7 @@ select public.chapter_request_access();
 do $$
 begin
   if public.my_account() is not null or (select count(*) from public.access_requests)<>1
-    or not exists(select 1 from public.access_requests where status='pending') then
+    or not exists(select 1 from public.access_requests where status='pending' and phone='+12025550110') then
     raise exception 'A verified request created access or was duplicated';
   end if;
   begin
@@ -171,12 +171,14 @@ select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001'
 select public.chapter_review_access('10000000-0000-4000-8000-000000000006',true);
 do $$
 begin
-  if not exists(select 1 from public.access_requests where user_id='10000000-0000-4000-8000-000000000006' and status='approved') then
+  if not exists(select 1 from public.access_requests where user_id='10000000-0000-4000-8000-000000000006'
+    and status='approved' and phone is null) then
     raise exception 'Approval did not update the request';
   end if;
   if not exists(select 1 from public.members m join public.member_roles r on r.member_id=m.id
-      where m.display_name='Test applicant' and r.role_id='member') then
-    raise exception 'Approval did not create a member';
+      join public.member_phones p on p.member_id=m.id
+      where m.display_name='Test applicant' and r.role_id='member' and p.phone='+12025550110') then
+    raise exception 'Approval did not create a member with their phone';
   end if;
 end
 $$;
@@ -229,7 +231,26 @@ begin
   begin
     if public.chapter_redeem(current_setting('lca.test.revoked'),'Invitee') then raise exception 'Revoked invitation worked'; end if;
   end;
-  if not public.chapter_redeem(current_setting('lca.test.token'),'Invitee') then raise exception 'Valid invitation failed'; end if;
+  if not public.chapter_redeem(current_setting('lca.test.token'),'Invitee','+12025550111') then raise exception 'Valid invitation failed'; end if;
+  if (select phone from public.member_phones) is distinct from '+12025550111' then
+    raise exception 'Invite redemption did not save the phone or a private phone leaked';
+  end if;
+  perform public.chapter_set_phone('+442079460958');
+  if (select phone from public.member_phones) is distinct from '+442079460958' then
+    raise exception 'Self-service phone update failed';
+  end if;
+  begin
+    perform public.chapter_set_phone('invalid');
+    raise exception 'Invalid phone was accepted' using errcode='ZZ001';
+  exception when raise_exception then null;
+  end;
+  begin
+    perform public.chapter_edit_member_profile('20000000-0000-4000-8000-000000000002','Changed',null);
+    raise exception 'Non-admin edited another profile';
+  exception when insufficient_privilege then null;
+  end;
+  perform public.chapter_set_phone(null);
+  if exists(select 1 from public.member_phones) then raise exception 'Self-service phone removal failed'; end if;
   if public.chapter_redeem(current_setting('lca.test.token'),'Invitee') then raise exception 'Invitation replay worked'; end if;
 end
 $$;
@@ -317,6 +338,11 @@ begin
   exception when raise_exception then
     if sqlerrm <> 'You cannot remove your own membership.' then raise; end if;
   end;
+  perform public.chapter_edit_member_profile('20000000-0000-4000-8000-000000000002',' Renamed member ','+12025550112');
+  if not exists(select 1 from public.members m join public.member_phones p on p.member_id=m.id
+    where m.id='20000000-0000-4000-8000-000000000002' and m.display_name='Renamed member' and p.phone='+12025550112') then
+    raise exception 'Administrator could not update a suspended member profile';
+  end if;
   perform public.chapter_invite('member@example.org','member');
   perform public.chapter_remove_member('20000000-0000-4000-8000-000000000002');
   if exists(select 1 from public.chapter_pending_invitations() where email='member@example.org') then
@@ -330,6 +356,7 @@ declare removed_id constant uuid := '20000000-0000-4000-8000-000000000002';
 begin
   if exists(select 1 from public.members where id=removed_id)
     or exists(select 1 from public.member_contacts where member_id=removed_id)
+    or exists(select 1 from public.member_phones where member_id=removed_id)
     or exists(select 1 from public.member_roles where member_id=removed_id)
     or exists(select 1 from public.duty_schedules where member_id=removed_id)
     or exists(select 1 from public.form_assignments where member_id=removed_id) then

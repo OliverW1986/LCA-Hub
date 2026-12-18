@@ -1,7 +1,8 @@
 import { officer } from "@/server/access";
 import { chapterDate } from "@/server/data";
 import { Empty,Field,Heading,Notice } from "@/components/ui/controls";
-import { createOfficerRole,handoff,memberAccess,removeMember,revokeInvite,reviewAccess,saveChapter } from "@/features/access/admin";
+import { createOfficerRole,editMemberProfile,handoff,memberAccess,removeMember,revokeInvite,reviewAccess,saveChapter } from "@/features/access/admin";
+import { PhoneField } from "@/components/ui/phone-field";
 import { InviteForm } from "./invite-form";
 
 type PendingInvitation = {id:string;email:string;role_id:string;expires_at:string;code:string|null};
@@ -9,7 +10,7 @@ type PendingInvitation = {id:string;email:string;role_id:string;expires_at:strin
 export default async function Admin({searchParams}:{searchParams:Promise<{notice?:string}>}){
   const {db,account}=await officer(true);
   const [members,invites,audit,chapter,requests,roles]=await Promise.all([
-    db.from("members").select("id,display_name,status,member_roles(role_id),member_contacts(email)").order("display_name").limit(200),
+    db.from("members").select("id,display_name,status,member_roles(role_id),member_contacts(email),member_phones(phone)").order("display_name").limit(200),
     db.rpc("chapter_pending_invitations"),
     db.from("audit_events").select("id,at,action,target_id").order("id",{ascending:false}).limit(50),
     db.from("chapter_settings").select("chapter_name").maybeSingle(),
@@ -43,6 +44,7 @@ export default async function Admin({searchParams}:{searchParams:Promise<{notice
         {members.error ? <Notice text="Unable to load members." /> : !members.data?.length && <Empty>No members found.</Empty>}
         {members.data?.map((row)=>{
           const contact=row.member_contacts as unknown as {email:string}|null;
+          const phone=row.member_phones as unknown as {phone:string}|null;
           return <div key={row.id} className="grid gap-2 border-b border-neutral-200 pb-3 last:border-0 last:pb-0">
             <form className="row" action={memberAccess}>
               <input type="hidden" name="id" value={row.id}/>
@@ -54,6 +56,16 @@ export default async function Admin({searchParams}:{searchParams:Promise<{notice
               <Field label="Role"><select name="role" defaultValue={(row.member_roles.find((grant)=>grant.role_id==="admin")?.role_id??row.member_roles.find((grant)=>grant.role_id!=="member")?.role_id??"member")}>{roles.data?.map((role)=><option value={role.id} key={role.id}>{role.label}</option>)}</select></Field>
               <button className="button secondary self-end">Save access</button>
             </form>
+            <details className="justify-self-start">
+              <summary className="cursor-pointer text-sm font-semibold">Edit profile<span className="sr-only"> for {row.display_name}</span></summary>
+              <form className="mt-2 grid gap-2" action={editMemberProfile}>
+                <input type="hidden" name="id" value={row.id}/>
+                <Field label="Display name"><input name="name" required maxLength={90} defaultValue={row.display_name}/></Field>
+                <PhoneField value={phone?.phone}/>
+                <p className="muted">Leave the phone number blank to remove it.</p>
+                <button className="button secondary">Save member profile</button>
+              </form>
+            </details>
             {row.id!==account.id&&<details className="justify-self-start">
               <summary className="cursor-pointer text-sm font-semibold text-red-800">Remove member<span className="sr-only"> {row.display_name}</span></summary>
               <form className="mt-2 grid gap-2" action={removeMember}>

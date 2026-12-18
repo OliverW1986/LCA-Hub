@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redeem, signOut } from "@/features/access/actions";
 import { session } from "@/server/access";
 import { Field, Notice } from "@/components/ui/controls";
+import { PhoneField } from "@/components/ui/phone-field";
 
 export default async function Join({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const { db, claims } = await session();
@@ -25,6 +26,7 @@ export default async function Join({ searchParams }: { searchParams: Promise<{ n
     <Notice text={(await searchParams).notice} />
     <form action={redeem} className="stack">
       <Field label="Display name"><input name="name" required maxLength={90} autoComplete="name" /></Field>
+      <PhoneField required />
       {!hasToken && <Field label="Six-character invitation code"><input name="token" required pattern="(?:[A-Za-z0-9]{6}|[0-9a-f]{64})" maxLength={64} autoCapitalize="characters" autoComplete="off" /></Field>}
       <button className="button primary">Join chapter</button>
     </form>

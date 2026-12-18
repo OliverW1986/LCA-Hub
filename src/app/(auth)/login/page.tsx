@@ -1,5 +1,6 @@
 import { passwordAuth } from "@/features/access/password";
 import { Field } from "@/components/ui/controls";
+import { PhoneField } from "@/components/ui/phone-field";
 import { configured } from "@/server/supabase";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/controls";
@@ -24,6 +25,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         <form className="stack" action={passwordAuth}>
           <p className="muted">Verify your email, then wait for a chapter administrator to approve access.</p>
           <Field label="Display name"><input name="name" required maxLength={90} autoComplete="name" /></Field>
+          <PhoneField required />
           <Field label="Email"><input name="email" type="email" required autoComplete="email" /></Field>
           <Field label="Password (at least 12 characters)"><input name="password" type="password" minLength={12} maxLength={72} required autoComplete="new-password" /></Field>
           <Button name="mode" value="signup">Create account</Button>

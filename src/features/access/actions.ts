@@ -3,8 +3,9 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { client } from "@/server/supabase";
-import { session } from "@/server/access";
+import { member, session } from "@/server/access";
 import { complete } from "@/server/data";
+import { normalizePhone, phoneError } from "./phone";
 
 export async function signOut() {
   const db = await client();
@@ -17,14 +18,24 @@ export async function signOut() {
 
 export async function redeem(form: FormData) {
   const { db } = await session();
+  const phone = normalizePhone(form.get("phone"));
+  if (!phone) redirect("/join?notice=" + encodeURIComponent(phoneError));
   const jar = await cookies();
   const token = String(form.get("token") || jar.get("chapter-invite")?.value || "").trim();
-  const result = await db.rpc("chapter_redeem", { p_token: token, p_name: String(form.get("name") ?? "") });
+  const result = await db.rpc("chapter_redeem", { p_token: token, p_name: String(form.get("name") ?? ""), p_phone: phone });
   if (result.error || result.data !== true) {
     redirect("/join?notice=" + encodeURIComponent("That invitation is unavailable, incorrect, or temporarily locked. Check your code and signed-in email."));
   }
   jar.delete("chapter-invite");
   complete(result, "/");
+}
+
+export async function setPhone(form: FormData) {
+  const { db } = await member();
+  const input = form.get("phone");
+  const phone = normalizePhone(input);
+  if (!phone && input !== "") redirect("/settings?notice=" + encodeURIComponent(phoneError));
+  complete(await db.rpc("chapter_set_phone", { p_phone: phone }), "/settings");
 }
 
 export async function verifyMfa(form: FormData) {

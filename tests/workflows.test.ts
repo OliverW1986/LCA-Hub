@@ -5,6 +5,16 @@ import { mimeOf } from "../src/server/file-types.ts";
 import { definitionSchema,visibleAnswers,type Definition } from "../src/features/forms/schema.ts";
 import { calculate,type Column } from "../src/features/tables/model.ts";
 import { csv } from "../src/server/csv.ts";
+import { normalizePhone } from "../src/features/access/phone.ts";
+
+test("phone numbers normalize to country code and digits", () => {
+  assert.equal(normalizePhone("(202) 555-0100"), "+12025550100");
+  assert.equal(normalizePhone("1 202 555 0100"), "+12025550100");
+  assert.equal(normalizePhone("+44 20 7946 0958"), "+442079460958");
+  for (const value of ["", "2025550100 ext 3", "+01234567890", "+1234567890123456", null]) {
+    assert.equal(normalizePhone(value), null);
+  }
+});
 
 const gate="7c1f6d10-1332-4d41-8788-e73a6f859001";
 const text="7c1f6d10-1332-4d41-8788-e73a6f859002";
